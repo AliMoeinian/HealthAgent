@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="Hybrid RAG Retrieval Pipeline">
+  <defs>
+    <linearGradient id="ragBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#091821"/>
+      <stop offset="100%" stop-color="#102937"/>
+    </linearGradient>
+    <linearGradient id="barGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2dd4bf"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <marker id="arr" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="M0,0 L7,3.5 L0,7 Z" fill="#5eead4"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="320" rx="20" fill="url(#ragBg)" stroke="#1f4152" stroke-width="1.5"/>
+  <text x="40" y="42" font-family="Inter, Segoe UI, sans-serif" font-size="20" font-weight="800" fill="#f8fafc">
+    Hybrid RAG Retrieval &amp; Reranking Pipeline
+  </text>
+  <text x="40" y="64" font-family="Inter, Segoe UI, sans-serif" font-size="13" fill="#94a3b8">
+    Bilingual EN/FA clinical search combining semantic density, exact lexical recall, and time-aware scoring
+  </text>
+
+  <!-- Step 1: Query -->
+  <g transform="translate(36, 118)">
+    <rect width="166" height="106" rx="14" fill="#132d3b" stroke="#2dd4bf" stroke-opacity="0.55" stroke-width="1.5"/>
+    <text x="83" y="34" text-anchor="middle" font-family="Inter, Segoe UI, sans-serif" font-size="11" font-weight="700" fill="#5eead4">QUERY</text>
+    <text x="83" y="58" text-anchor="middle" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#f8fafc">EN / فارسی</text>
+    <text x="83" y="78" text-anchor="middle" font-family="Inter, Segoe UI, sans-serif" font-size="10.5" fill="#94a3b8">Normalize · ZWNJ</text>
+    <text x="83" y="94" text-anchor="middle" font-family="Inter, Segoe UI, sans-serif" font-size="10.5" fill="#94a3b8">Synonym Expansion</text>
+  </g>
+
+  <!-- Step 2a: Dense Vector -->
+  <g transform="translate(248, 86)">
+    <rect width="206" height="74" rx="12" fill="#0d2b40" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.5"/>
+    <text x="18" y="27" font-family="Inter, Segoe UI, sans-serif" font-size="11" font-weight="700" fill="#7dd3fc">DENSE VECTORS (55%)</text>
+    <text x="18" y="48" font-family="Inter, Segoe UI, sans-serif" font-size="12.5" font-weight="700" fill="#f8fafc">Cosine Similarity</text>
+    <text x="18" y="64" font-family="Inter, Segoe UI, sans-serif" font-size="10.5" fill="#94a3b8">384d hash · OpenAI · MiniLM</text>
+  </g>
+
+  <!-- Step 2b: BM25 -->
+  <g transform="translate(248, 178)">
+    <rect width="206" height="74" rx="12" fill="#0e312f" stroke="#2dd4bf" stroke-opacity="0.6" stroke-width="1.5"/>
+    <text x="18" y="27" font-family="Inter, Segoe UI, sans-serif" font-size="11" font-weight="700" fill="#5eead4">SPARSE LEXICAL (45%)</text>
+    <text x="18" y="48" font-family="Inter, Segoe UI, sans-serif" font-size="12.5" font-weight="700" fill="#f8fafc">BM25Okapi</text>
+    <text x="18" y="64" font-family="Inter, Segoe UI, sans-serif" font-size="10.5" fill="#94a3b8">Exact units, labs &amp; numbers</text>
+  </g>
+
+  <!-- Step 3: RRF -->
+  <g transform="translate(502, 118)">
+    <rect width="174" height="106" rx="14" fill="#172442" stroke="#818cf8" stroke-opacity="0.65" stroke-width="1.5"/>
+    <text x="87" y="34" text-anchor="middle" font-family="Inter, Segoe UI, sans-serif" font-size="11" font-weight="700" fill="#a5b4fc">FUSION</text>
+    <text x="87" y="59" text-anchor="middle" font-family="Inter, Segoe UI, sans-serif" font-size="15" font-weight="800" fill="#f8fafc">RRF (k = 60)</text>
+    <text x="87" y="80" text-anchor="middle" font-family="Inter, Segoe UI, sans-serif" font-size="10.5" fill="#94a3b8">Rank + Score Blend</text>
+    <text x="87" y="95" text-anchor="middle" font-family="Inter, Segoe UI, sans-serif" font-size="10.5" fill="#a5b4fc">user_id isolated</text>
+  </g>
+
+  <!-- Step 4: Smart Rerank -->
+  <g transform="translate(722, 100)">
+    <rect width="214" height="142" rx="14" fill="#182b34" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.5"/>
+    <text x="18" y="28" font-family="Inter, Segoe UI, sans-serif" font-size="11" font-weight="700" fill="#7dd3fc">CONTEXTUAL RERANKING</text>
+    <text x="18" y="54" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#f1f5f9">• Temporal Intent (latest vs trend)</text>
+    <text x="18" y="76" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#f1f5f9">• Agent-Source Affinity Boost</text>
+    <text x="18" y="98" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#f1f5f9">• Allergy &amp; Injury Safety Boost</text>
+    <text x="18" y="120" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#f1f5f9">• Jaccard Diversity Dedupe</text>
+  </g>
+
+  <!-- Step 5: Citations -->
+  <g transform="translate(982, 118)">
+    <rect width="182" height="106" rx="14" fill="#0d3530" stroke="#2dd4bf" stroke-opacity="0.7" stroke-width="1.5"/>
+    <text x="91" y="32" text-anchor="middle" font-family="Inter, Segoe UI, sans-serif" font-size="11" font-weight="700" fill="#5eead4">GROUNDED OUTPUT</text>
+    <text x="91" y="56" text-anchor="middle" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#f8fafc">Context + Citations</text>
+    <rect x="20" y="68" width="142" height="22" rx="6" fill="#062229"/>
+    <text x="91" y="83" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#2dd4bf">[InBody · 2026-12-18]</text>
+  </g>
+
+  <!-- Connectors -->
+  <path d="M 202 152 L 244 123" fill="none" stroke="#38bdf8" stroke-width="2" marker-end="url(#arr)"/>
+  <path d="M 202 188 L 244 215" fill="none" stroke="#2dd4bf" stroke-width="2" marker-end="url(#arr)"/>
+  <path d="M 454 123 L 498 156" fill="none" stroke="#38bdf8" stroke-width="2" marker-end="url(#arr)"/>
+  <path d="M 454 215 L 498 186" fill="none" stroke="#2dd4bf" stroke-width="2" marker-end="url(#arr)"/>
+  <path d="M 676 171 L 718 171" fill="none" stroke="#818cf8" stroke-width="2" marker-end="url(#arr)"/>
+  <path d="M 936 171 L 978 171" fill="none" stroke="#2dd4bf" stroke-width="2" marker-end="url(#arr)"/>
+
+  <!-- Bottom animated progress bar -->
+  <rect x="36" y="280" width="1128" height="4" rx="2" fill="#1e3a4c"/>
+  <rect x="36" y="280" width="180" height="4" rx="2" fill="url(#barGrad)">
+    <animate attributeName="x" values="36;984;36" dur="4.2s" repeatCount="indefinite"/>
+  </rect>
+</svg>

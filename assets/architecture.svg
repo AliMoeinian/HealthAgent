@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 440" width="1200" height="440" role="img" aria-label="VitalStride AI System Architecture">
+  <defs>
+    <linearGradient id="archBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1520"/>
+      <stop offset="100%" stop-color="#0f2530"/>
+    </linearGradient>
+    <linearGradient id="tealGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f766e"/>
+      <stop offset="100%" stop-color="#14b8a6"/>
+    </linearGradient>
+    <linearGradient id="blueGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0369a1"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="purpleGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5b21b6"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+    <marker id="arrowTeal" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0,0 L8,4 L0,8 Z" fill="#2dd4bf"/>
+    </marker>
+    <marker id="arrowBlue" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0,0 L8,4 L0,8 Z" fill="#38bdf8"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="440" rx="20" fill="url(#archBg)" stroke="#1e3a4c" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="40" y="42" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="20" font-weight="800" fill="#f8fafc">
+    System Architecture &amp; Data Flow
+  </text>
+  <text x="40" y="64" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#94a3b8">
+    From multimodal onboarding &amp; weekly reports to grounded multi-agent coaching
+  </text>
+
+  <!-- Column 1: User Inputs -->
+  <g transform="translate(36, 98)">
+    <rect width="228" height="304" rx="14" fill="#0f1f2b" stroke="#254254" stroke-width="1.5"/>
+    <text x="18" y="30" font-family="Inter, Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#5eead4" letter-spacing="0.8">1. USER DATA INPUTS</text>
+
+    <rect x="16" y="48" width="196" height="52" rx="10" fill="#132c3a" stroke="#2dd4bf" stroke-opacity="0.35"/>
+    <text x="30" y="71" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#f1f5f9">6-Step Profile Form</text>
+    <text x="30" y="89" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#94a3b8">Goals, injuries, allergies, sleep</text>
+
+    <rect x="16" y="112" width="196" height="52" rx="10" fill="#132c3a" stroke="#38bdf8" stroke-opacity="0.35"/>
+    <text x="30" y="135" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#f1f5f9">Weekly InBody / BMI</text>
+    <text x="30" y="153" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#94a3b8">PDF · PNG · JPG · WEBP · HEIC</text>
+
+    <rect x="16" y="176" width="196" height="52" rx="10" fill="#132c3a" stroke="#38bdf8" stroke-opacity="0.35"/>
+    <text x="30" y="199" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#f1f5f9">Medical &amp; Lab PDFs</text>
+    <text x="30" y="217" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#94a3b8">CBC, ferritin, Vit D, lipids, HbA1c</text>
+
+    <rect x="16" y="240" width="196" height="48" rx="10" fill="#132c3a" stroke="#a78bfa" stroke-opacity="0.35"/>
+    <text x="30" y="262" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#f1f5f9">Manual Check-ins</text>
+    <text x="30" y="279" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#94a3b8">Weight, BF%, SMM, RHR, VO2</text>
+  </g>
+
+  <!-- Column 2: Processing & Knowledge Core -->
+  <g transform="translate(324, 98)">
+    <!-- Top box: Document Extraction -->
+    <rect width="510" height="92" rx="14" fill="#0f2b33" stroke="#14b8a6" stroke-opacity="0.6" stroke-width="1.5"/>
+    <rect x="14" y="14" width="6" height="64" rx="3" fill="url(#tealGrad)"/>
+    <text x="32" y="34" font-family="Inter, Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#5eead4" letter-spacing="0.8">2. MULTIMODAL EXTRACTION PIPELINE</text>
+    <text x="32" y="56" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="600" fill="#f8fafc">PyMuPDF + pdfplumber Tables + Vision LLM → Pydantic JSON</text>
+    <text x="32" y="75" font-family="Inter, Segoe UI, sans-serif" font-size="11.5" fill="#94a3b8">Regex fallback · Canonical biomarker keys · Inline Verify &amp; Edit UI</text>
+
+    <!-- Middle box: Hybrid RAG + Longitudinal Analytics -->
+    <rect y="110" width="510" height="102" rx="14" fill="#0d2538" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1.5"/>
+    <rect x="14" y="124" width="6" height="74" rx="3" fill="url(#blueGrad)"/>
+    <text x="32" y="144" font-family="Inter, Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#7dd3fc" letter-spacing="0.8">3. HYBRID RAG + LONGITUDINAL ANALYTICS</text>
+    <text x="32" y="166" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="600" fill="#f8fafc">Dense Vectors (384d) + BM25Okapi + RRF (k=60) + Reranking</text>
+    <text x="32" y="186" font-family="Inter, Segoe UI, sans-serif" font-size="11.5" fill="#94a3b8">Weekly deltas · Plateau &amp; recomposition · Form vs Report reconciliation</text>
+    <text x="32" y="202" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#7dd3fc">SQLite (WAL Mode) · Strict user_id isolation · Citation tracking</text>
+
+    <!-- Bottom box: 3-Tier Memory -->
+    <rect y="230" width="510" height="74" rx="14" fill="#1e1738" stroke="#a78bfa" stroke-opacity="0.6" stroke-width="1.5"/>
+    <rect x="14" y="244" width="6" height="46" rx="3" fill="url(#purpleGrad)"/>
+    <text x="32" y="262" font-family="Inter, Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#c4b5fd" letter-spacing="0.8">4. 3-TIER PERSISTENT MEMORY</text>
+    <text x="32" y="284" font-family="Inter, Segoe UI, sans-serif" font-size="12.5" font-weight="600" fill="#f8fafc">Buffer Window · Rolling Summary · Cross-Session Episodic Facts</text>
+  </g>
+
+  <!-- Column 3: Multi-Agent Outputs -->
+  <g transform="translate(894, 98)">
+    <rect width="270" height="304" rx="14" fill="#0f1f2b" stroke="#254254" stroke-width="1.5"/>
+    <text x="18" y="30" font-family="Inter, Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#7dd3fc" letter-spacing="0.8">5. AI COACHING TEAM</text>
+
+    <rect x="16" y="48" width="238" height="46" rx="10" fill="#0c2d42" stroke="#38bdf8" stroke-opacity="0.45"/>
+    <text x="30" y="70" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#f8fafc">Health Analyst</text>
+    <text x="30" y="86" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#94a3b8">Snapshot, trends &amp; lab watch</text>
+
+    <rect x="16" y="104" width="238" height="46" rx="10" fill="#0e3330" stroke="#2dd4bf" stroke-opacity="0.45"/>
+    <text x="30" y="126" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#f8fafc">Fitness &amp; Marathon Coach</text>
+    <text x="30" y="142" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#94a3b8">4-week plan &amp; injury safety</text>
+
+    <rect x="16" y="160" width="238" height="46" rx="10" fill="#0e3326" stroke="#4ade80" stroke-opacity="0.45"/>
+    <text x="30" y="182" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#f8fafc">Sports Nutritionist</text>
+    <text x="30" y="198" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#94a3b8">Dynamic macros &amp; allergy-safe</text>
+
+    <rect x="16" y="216" width="238" height="46" rx="10" fill="#211c42" stroke="#a78bfa" stroke-opacity="0.45"/>
+    <text x="30" y="238" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#f8fafc">Recovery Advisor</text>
+    <text x="30" y="254" font-family="Inter, Segoe UI, sans-serif" font-size="11" fill="#94a3b8">Sleep, stress &amp; habit loops</text>
+
+    <text x="135" y="286" text-anchor="middle" font-family="Inter, Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#5eead4">
+      Versioned Plans + Cited Chat
+    </text>
+  </g>
+
+  <!-- Animated Flow Connectors -->
+  <path id="flow1" d="M 264 210 L 320 144" fill="none" stroke="#2dd4bf" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrowTeal)">
+    <animate attributeName="stroke-dashoffset" values="22;0" dur="1.4s" repeatCount="indefinite"/>
+  </path>
+  <path id="flow2" d="M 264 250 L 320 250" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrowBlue)">
+    <animate attributeName="stroke-dashoffset" values="22;0" dur="1.4s" repeatCount="indefinite"/>
+  </path>
+  <path id="flow3" d="M 579 190 L 579 205" fill="none" stroke="#2dd4bf" stroke-width="2.2" marker-end="url(#arrowTeal)"/>
+  <path id="flow4" d="M 834 250 L 890 250" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-dasharray="6 5" marker-end="url(#arrowBlue)">
+    <animate attributeName="stroke-dashoffset" values="22;0" dur="1.3s" repeatCount="indefinite"/>
+  </path>
+  <path d="M 834 365 L 890 315" fill="none" stroke="#a78bfa" stroke-width="2" stroke-dasharray="6 5">
+    <animate attributeName="stroke-dashoffset" values="22;0" dur="1.6s" repeatCount="indefinite"/>
+  </path>
+  <!-- Moving photon dots -->
+  <circle r="4" fill="#2dd4bf">
+    <animateMotion dur="2s" repeatCount="indefinite" path="M 264 210 L 320 144"/>
+  </circle>
+  <circle r="4" fill="#38bdf8">
+    <animateMotion dur="1.9s" repeatCount="indefinite" path="M 834 250 L 890 250"/>
+  </circle>
+</svg>

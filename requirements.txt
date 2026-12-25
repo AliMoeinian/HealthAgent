@@ -1,22 +1,31 @@
-# Web Framework
-Flask
-Flask-Cors
+# Web API
+Flask>=3.0.0
+Flask-Cors>=5.0.0
+Werkzeug>=3.0.0
 
-# LangChain & AI
-langchain
-langchain-community
-langchain-openai
+# Configuration & Validation
+python-dotenv>=1.0.1
+pydantic>=2.7.0
+requests>=2.31.0
+httpx>=0.27.0
 
-# Utilities
-python-dotenv
-requests
-httpx
+# LLM Orchestration
+langchain>=0.3.0
+langchain-core>=0.3.0
+langchain-openai>=0.3.0
+openai>=1.40.0
 
-# Existing requirements
-werkzeug 
+# PDF, Table & Image Extraction
+PyMuPDF>=1.24.0
+pdfplumber>=0.11.0
+Pillow>=10.0.0
+# Optional for iPhone HEIC/HEIF photos:
+# pillow-heif>=0.18.0
+# Optional local OCR fallback (requires Tesseract binary on PATH):
+# pytesseract>=0.3.10
 
-
-# New requirements for chat functionality
-langgraph>=0.0.40
-langchain>=0.1.0
-sqlite3
+# Hybrid RAG Engine (BM25 + Vectors + Cosine)
+numpy>=1.26.0
+rank-bm25>=0.2.2
+# Optional local multilingual neural embeddings (set EMBEDDING_PROVIDER=local):
+# sentence-transformers>=3.0.0

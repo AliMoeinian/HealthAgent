@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 220" width="1200" height="220" role="img" aria-label="3-Tier Memory System">
+  <defs>
+    <linearGradient id="memBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#111327"/>
+      <stop offset="100%" stop-color="#0f2533"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="220" rx="20" fill="url(#memBg)" stroke="#2d2f54" stroke-width="1.5"/>
+  <text x="40" y="40" font-family="Inter, Segoe UI, sans-serif" font-size="19" font-weight="800" fill="#f8fafc">
+    3-Tier Persistent Memory Architecture
+  </text>
+
+  <!-- Tier 1 -->
+  <g transform="translate(40, 66)">
+    <rect width="346" height="122" rx="14" fill="#132c3d" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.5"/>
+    <text x="20" y="30" font-family="Inter, Segoe UI, sans-serif" font-size="11" font-weight="800" fill="#7dd3fc">TIER 1 · SHORT-TERM</text>
+    <text x="20" y="54" font-family="Inter, Segoe UI, sans-serif" font-size="16" font-weight="800" fill="#f8fafc">Buffer Window Memory</text>
+    <text x="20" y="78" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#cbd5e1">Exact recent Human/AI turns loaded</text>
+    <text x="20" y="96" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#cbd5e1">from SQLite without truncation.</text>
+  </g>
+
+  <!-- Tier 2 -->
+  <g transform="translate(427, 66)">
+    <rect width="346" height="122" rx="14" fill="#123034" stroke="#2dd4bf" stroke-opacity="0.55" stroke-width="1.5"/>
+    <text x="20" y="30" font-family="Inter, Segoe UI, sans-serif" font-size="11" font-weight="800" fill="#5eead4">TIER 2 · MID-TERM</text>
+    <text x="20" y="54" font-family="Inter, Segoe UI, sans-serif" font-size="16" font-weight="800" fill="#f8fafc">Rolling Session Summary</text>
+    <text x="20" y="78" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#cbd5e1">Incrementally compresses older turns</text>
+    <text x="20" y="96" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#cbd5e1">and indexes summaries into RAG.</text>
+  </g>
+
+  <!-- Tier 3 -->
+  <g transform="translate(814, 66)">
+    <rect width="346" height="122" rx="14" fill="#211942" stroke="#a78bfa" stroke-opacity="0.6" stroke-width="1.5"/>
+    <text x="20" y="30" font-family="Inter, Segoe UI, sans-serif" font-size="11" font-weight="800" fill="#c4b5fd">TIER 3 · LONG-TERM</text>
+    <text x="20" y="54" font-family="Inter, Segoe UI, sans-serif" font-size="16" font-weight="800" fill="#f8fafc">Shared Episodic Facts</text>
+    <text x="20" y="78" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#cbd5e1">Injuries, goals, allergies &amp; race dates</text>
+    <text x="20" y="96" font-family="Inter, Segoe UI, sans-serif" font-size="12" fill="#cbd5e1">shared across all 4 coaches via RAG.</text>
+  </g>
+
+  <line x1="386" y1="127" x2="427" y2="127" stroke="#38bdf8" stroke-width="2.5" stroke-dasharray="5 4">
+    <animate attributeName="stroke-dashoffset" values="18;0" dur="1.4s" repeatCount="indefinite"/>
+  </line>
+  <line x1="773" y1="127" x2="814" y2="127" stroke="#a78bfa" stroke-width="2.5" stroke-dasharray="5 4">
+    <animate attributeName="stroke-dashoffset" values="18;0" dur="1.4s" repeatCount="indefinite"/>
+  </line>
+</svg>

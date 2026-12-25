@@ -1,21 +1,61 @@
 import React, { useState, useEffect, useRef } from 'react';
-import axios from 'axios';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { api, AgentType, Citation } from '../services/api';
 
 interface ChatMessage {
   human: string;
   ai: string;
   timestamp: string;
-  isUpdate?: boolean; // Flag for plan updates
+  isUpdate?: boolean;
+  sources?: Citation[];
+  savedMemories?: number;
 }
 
 interface ChatBotProps {
   userId: number;
-  agentType: 'HealthSummary' | 'FitnessTrainer' | 'Nutritionist' | 'HealthAdvisor';
+  agentType: AgentType;
   agentTitle: string;
   isVisible: boolean;
   onClose: () => void;
+}
+
+const SAMPLE_QUESTIONS: Record<AgentType, string[]> = {
+  HealthSummary: [
+    'How has my weight, body fat, and muscle changed across my reports?',
+    'Which lab biomarkers should I watch closely right now?',
+    'Compare my latest scan to my onboarding form.',
+  ],
+  FitnessTrainer: [
+    'Adjust my plan for marathon prep while protecting my knees.',
+    'Give me a complete updated 4-day workout plan using my equipment.',
+    'How should I structure recovery runs this week?',
+  ],
+  Nutritionist: [
+    'Update my meal plan with higher protein and post-run carbs.',
+    'What foods should I emphasize based on my blood tests?',
+    'Create a budget-friendly breakfast rotation avoiding my allergies.',
+  ],
+  HealthAdvisor: [
+    'How can I improve sleep quality during high-mileage weeks?',
+    'Give me practical stress-management habits for busy days.',
+    'Summarize the key lifestyle habits we discussed.',
+  ],
+};
+
+const AGENT_EMOJI: Record<AgentType, string> = {
+  HealthSummary: '📊',
+  FitnessTrainer: '🏃',
+  Nutritionist: '🥗',
+  HealthAdvisor: '💙',
+};
+
+function formatTime(raw: string): string {
+  if (!raw) return '';
+  const normalized = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`;
+  const dt = new Date(normalized);
+  if (Number.isNaN(dt.getTime())) return '';
+  return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 const ChatBot: React.FC<ChatBotProps> = ({ userId, agentType, agentTitle, isVisible, onClose }) => {
@@ -23,321 +63,244 @@ const ChatBot: React.FC<ChatBotProps> = ({ userId, agentType, agentTitle, isVisi
   const [currentMessage, setCurrentMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
-  const [threadId, setThreadId] = useState<string>('');
-  const [error, setError] = useState<string>('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [openSourcesIdx, setOpenSourcesIdx] = useState<number | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const scrollToBottom = () => {
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
+  }, [messages, isLoading]);
 
   useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
-
-  useEffect(() => {
-    if (isVisible && userId && agentType) {
-      loadChatHistory();
-      setThreadId(`${agentType}_${userId}_${Date.now()}`);
+    if (!isVisible) return;
+    let mounted = true;
+    const loadHistory = async () => {
+      setIsLoadingHistory(true);
       setError('');
-    }
+      setNotice('');
+      try {
+        const res = await api.post('/chat-history', { userId, agentType, limit: 30 });
+        if (mounted) setMessages(res.data.history || []);
+      } catch (err: any) {
+        if (mounted) setError(err.response?.data?.error || 'Failed to load chat history.');
+      } finally {
+        if (mounted) setIsLoadingHistory(false);
+      }
+    };
+    loadHistory();
+    return () => {
+      mounted = false;
+    };
   }, [isVisible, userId, agentType]);
 
-  const detectPlanUpdate = (message: string, response: string): boolean => {
-    const updateKeywords = [
-      'updated plan', 'new plan', 'modified plan', 'revised plan',
-      'here\'s the updated', 'here is the updated', 'alternative plan',
-      'plan b', 'plan c', 'different approach', 'changed plan'
-    ];
-    
-    const userRequestsUpdate = message.toLowerCase().includes('change') || 
-                              message.toLowerCase().includes('modify') || 
-                              message.toLowerCase().includes('update') ||
-                              message.toLowerCase().includes('different');
-    
-    const responseHasUpdate = updateKeywords.some(keyword => 
-      response.toLowerCase().includes(keyword)
-    );
-    
-    return userRequestsUpdate && responseHasUpdate && response.length > 500;
-  };
-
-  const loadChatHistory = async () => {
-    setIsLoadingHistory(true);
-    setError('');
-    try {
-      const response = await axios.post('http://localhost:5000/api/chat-history', {
-        userId,
-        agentType,
-        limit: 20,
-      });
-      
-      const history = response.data.history || [];
-      const processedHistory = history.map((msg: ChatMessage) => ({
-        ...msg,
-        isUpdate: detectPlanUpdate(msg.human, msg.ai)
-      }));
-      
-      setMessages(processedHistory);
-    } catch (error: any) {
-      setError('Failed to load chat history');
-    } finally {
-      setIsLoadingHistory(false);
-    }
-  };
-
   const sendMessage = async () => {
-    if (!currentMessage.trim() || isLoading) return;
-
-    const userMessage = currentMessage.trim();
+    const text = currentMessage.trim();
+    if (!text || isLoading) return;
     setCurrentMessage('');
     setIsLoading(true);
     setError('');
+    setNotice('');
 
     try {
-      const response = await axios.post('http://localhost:5000/api/chat', {
+      const res = await api.post('/chat', {
         userId,
         agentType,
-        message: userMessage,
-        threadId,
+        message: text,
+        threadId: `${agentType}_${userId}`,
       });
-
-      if (response.data.success) {
-        const aiResponse = response.data.response;
-        const isUpdate = detectPlanUpdate(userMessage, aiResponse);
-        
-        const newMessage: ChatMessage = {
-          human: userMessage,
-          ai: aiResponse,
-          timestamp: new Date().toISOString(),
-          isUpdate: isUpdate
-        };
-        
-        setMessages((prev) => [...prev, newMessage]);
-        
-        // Show update notification if this was a plan update
+      if (res.data.success) {
+        const isUpdate = Boolean(res.data.contains_plan_update);
+        const extracted = res.data.extracted_memories || [];
+        setMessages((prev) => [
+          ...prev,
+          {
+            human: text,
+            ai: res.data.response,
+            timestamp: new Date().toISOString(),
+            isUpdate,
+            sources: res.data.sources || [],
+            savedMemories: extracted.length,
+          },
+        ]);
         if (isUpdate) {
-          setTimeout(() => {
-            alert('🎉 Your plan has been updated! The changes will be reflected in the main dashboard.');
-          }, 1000);
+          setNotice(`Plan updated to v${res.data.plan_version || 'new'} and indexed into your Knowledge Base.`);
+        } else if (extracted.length > 0) {
+          setNotice(`Saved ${extracted.length} new personal fact(s) into long-term memory.`);
         }
       } else {
-        setError(response.data.error || 'Failed to send message');
+        setError(res.data.error || 'Could not generate a response.');
       }
-    } catch (error: any) {
-      setError(error.response?.data.error || 'An unexpected error occurred');
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Request failed. Check your API configuration in apikey.env.');
+      setCurrentMessage(text);
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleKeyPress = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      sendMessage();
+  const handleClear = async () => {
+    if (!window.confirm('Clear this conversation and reset the agent plan back to the original version?')) return;
+    try {
+      await api.post('/clear-chat', { userId, agentType });
+      setMessages([]);
+      setNotice('Conversation cleared and plan restored to original.');
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to clear chat.');
     }
-  };
-
-  const clearChat = async () => {
-    if (window.confirm('Are you sure you want to clear the chat history? This will also reset your plan to the original version.')) {
-      try {
-        await axios.post('http://localhost:5000/api/clear-chat', {
-          userId,
-          agentType,
-        });
-        setMessages([]);
-        setError('');
-      } catch (error: any) {
-        setError('Failed to clear chat history');
-      }
-    }
-  };
-
-  const getAgentEmoji = (type: string) => {
-    const emojis = {
-      HealthSummary: '📊',
-      FitnessTrainer: '🏋️',
-      Nutritionist: '🥗',
-      HealthAdvisor: '❤️',
-    };
-    return emojis[type as keyof typeof emojis] || '🤖';
-  };
-
-  const formatTime = (timestamp: string) => {
-    return new Date(timestamp).toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  };
-
-  const getSampleQuestions = () => {
-    const samples = {
-      HealthSummary: [
-        "What's my current health status?",
-        "How can I improve my BMI?",
-        "What are my key strengths?",
-      ],
-      FitnessTrainer: [
-        "Change my workout to focus more on cardio",
-        "I want a different Plan B for arms",
-        "Can you modify my rest days?",
-      ],
-      Nutritionist: [
-        "Create a vegetarian version of my meal plan",
-        "I want more protein in my diet",
-        "Can you suggest breakfast alternatives?",
-      ],
-      HealthAdvisor: [
-        "How can I improve my sleep quality?",
-        "Give me stress management techniques",
-        "Update my wellness routine",
-      ]
-    };
-    return samples[agentType] || [];
   };
 
   if (!isVisible) return null;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-lg shadow-2xl w-full max-w-2xl h-[80vh] flex flex-col">
-        {/* Header */}
-        <div className="bg-gradient-to-r from-blue-600 to-purple-600 text-white p-4 rounded-t-lg flex justify-between items-center">
-          <div className="flex items-center space-x-3">
-            <span className="text-2xl">{getAgentEmoji(agentType)}</span>
+    <div className="vs-modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="vs-modal" style={{ height: '86vh' }}>
+        <div className="vs-modal-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span style={{ fontSize: '1.6rem' }}>{AGENT_EMOJI[agentType]}</span>
             <div>
-              <h3 className="text-lg font-bold">Chat with {agentTitle}</h3>
-              <p className="text-sm opacity-90">Your personal advisor with full memory</p>
+              <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800 }}>Chat with {agentTitle}</h3>
+              <div style={{ fontSize: '0.76rem', opacity: 0.88 }}>
+                Hybrid RAG · Longitudinal Trends · 3-Tier Memory
+              </div>
             </div>
           </div>
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={clearChat}
-              className="p-2 hover:bg-white hover:bg-opacity-20 rounded-full text-sm"
-              title="Clear chat & reset plan"
-            >
-              🗑️
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button onClick={handleClear} className="vs-btn vs-btn-sm" style={{ background: 'rgba(255,255,255,0.16)', color: '#fff' }} title="Clear chat and reset plan">
+              Reset chat
             </button>
-            <button
-              onClick={onClose}
-              className="p-2 hover:bg-white hover:bg-opacity-20 rounded-full text-xl"
-            >
+            <button onClick={onClose} className="vs-btn vs-btn-sm" style={{ background: 'rgba(255,255,255,0.16)', color: '#fff' }} aria-label="Close chat">
               ✕
             </button>
           </div>
         </div>
 
-        {/* Error Display */}
-        {error && (
-          <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-2 text-sm">
-            <strong>Error:</strong> {error}
+        {(error || notice) && (
+          <div style={{ padding: '10px 18px 0', background: 'var(--vs-bg)' }}>
+            {error && <div className="vs-alert vs-alert-error" style={{ marginBottom: 8 }}>{error}</div>}
+            {notice && <div className="vs-alert vs-alert-success" style={{ marginBottom: 8 }}>{notice}</div>}
           </div>
         )}
 
-        {/* Messages Area */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-gray-50" style={{ maxHeight: 'calc(80vh - 200px)' }}>
+        <div className="vs-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {isLoadingHistory ? (
-            <div className="flex items-center justify-center h-full">
-              <div className="text-center">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-2"></div>
-                <p className="text-gray-600">Loading chat history...</p>
-              </div>
+            <div style={{ margin: 'auto', textAlign: 'center' }}>
+              <div className="vs-spinner vs-spinner-lg" />
+              <p style={{ fontSize: '0.86rem', color: 'var(--vs-text-muted)', marginTop: 10 }}>Loading memory &amp; conversation...</p>
             </div>
           ) : messages.length === 0 ? (
-            <div className="text-center text-gray-500 mt-8">
-              <span className="text-4xl mb-4 block">{getAgentEmoji(agentType)}</span>
-              <p className="text-lg font-medium mb-2">Hello! I'm your {agentTitle}</p>
-              <p className="text-sm mb-4">I have full memory of our conversations and can update your plans in real-time!</p>
-              
-              {/* Sample Questions */}
-              <div className="text-left max-w-md mx-auto">
-                <p className="text-sm font-medium text-gray-700 mb-2">💡 Try asking:</p>
-                {getSampleQuestions().map((question, index) => (
+            <div style={{ textAlign: 'center', maxWidth: 460, margin: 'auto', padding: 20 }}>
+              <div style={{ fontSize: '2.4rem', marginBottom: 8 }}>{AGENT_EMOJI[agentType]}</div>
+              <h4 style={{ margin: '0 0 6px', fontSize: '1.1rem' }}>Ask your {agentTitle} anything</h4>
+              <p style={{ margin: '0 0 18px', fontSize: '0.86rem', color: 'var(--vs-text-secondary)' }}>
+                Answers draw from your profile, uploaded InBody/lab PDFs, weekly progress history, and remembered facts — in English or Persian.
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                {SAMPLE_QUESTIONS[agentType].map((q) => (
                   <button
-                    key={index}
-                    onClick={() => setCurrentMessage(question)}
-                    className="block w-full text-left text-sm text-blue-600 hover:text-blue-800 hover:bg-blue-50 p-2 rounded mb-1 transition-colors"
+                    key={q}
+                    type="button"
+                    onClick={() => setCurrentMessage(q)}
+                    className="vs-btn vs-btn-secondary vs-btn-sm"
+                    style={{ justifyContent: 'flex-start', textAlign: 'left', fontWeight: 500 }}
                   >
-                    "{question}"
+                    {q}
                   </button>
                 ))}
               </div>
             </div>
           ) : (
-            messages.map((message, index) => (
-              <div key={index} className="space-y-3">
-                <div className="flex justify-end">
-                  <div className="bg-blue-600 text-white p-3 rounded-lg max-w-[75%] shadow-md">
-                    <p className="text-sm whitespace-pre-wrap">{message.human}</p>
-                    <span className="text-xs opacity-75 mt-1 block">
-                      {formatTime(message.timestamp)}
-                    </span>
+            messages.map((msg, idx) => (
+              <div key={idx} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {msg.human && (
+                  <div className="vs-chat-bubble-user" dir="auto">
+                    <div style={{ fontSize: '0.9rem', whiteSpace: 'pre-wrap' }}>{msg.human}</div>
+                    <div style={{ fontSize: '0.7rem', opacity: 0.78, marginTop: 4 }}>{formatTime(msg.timestamp)}</div>
                   </div>
-                </div>
-                <div className="flex justify-start">
-                  <div className={`border p-3 rounded-lg max-w-[85%] shadow-md ${
-                    message.isUpdate 
-                      ? 'bg-green-50 border-green-200' 
-                      : 'bg-white border-gray-200'
-                  }`}>
-                    {message.isUpdate && (
-                      <div className="mb-2 text-xs text-green-600 font-medium flex items-center">
-                        🔄 Plan Update Detected
+                )}
+
+                {msg.ai && (
+                  <div className={`vs-chat-bubble-ai ${msg.isUpdate ? 'is-update' : ''}`} dir="auto">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+                      {msg.isUpdate && <span className="vs-badge vs-badge-green">Plan Updated</span>}
+                      {msg.savedMemories && msg.savedMemories > 0 ? (
+                        <span className="vs-badge vs-badge-purple">+{msg.savedMemories} memory saved</span>
+                      ) : null}
+                    </div>
+
+                    <div className="vs-prose">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.ai}</ReactMarkdown>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '0.72rem', color: 'var(--vs-text-muted)' }}>{formatTime(msg.timestamp)}</span>
+                      {msg.sources && msg.sources.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setOpenSourcesIdx(openSourcesIdx === idx ? null : idx)}
+                          className="vs-btn vs-btn-ghost vs-btn-sm"
+                          style={{ padding: '2px 8px', fontSize: '0.74rem' }}
+                        >
+                          📚 {msg.sources.length} RAG source{msg.sources.length > 1 ? 's' : ''} {openSourcesIdx === idx ? '▲' : '▼'}
+                        </button>
+                      )}
+                    </div>
+
+                    {openSourcesIdx === idx && msg.sources && msg.sources.length > 0 && (
+                      <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--vs-border)' }}>
+                        {msg.sources.map((src, sIdx) => (
+                          <div key={sIdx} style={{ fontSize: '0.75rem', padding: '5px 8px', borderRadius: 7, background: 'var(--vs-surface-soft)', border: '1px solid var(--vs-border)', marginBottom: 4 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontWeight: 600 }}>
+                              <span>{src.title}</span>
+                              {src.scores && <span style={{ color: 'var(--vs-primary)' }}>score {src.scores.final.toFixed(2)}</span>}
+                            </div>
+                            {src.snippet && <div style={{ color: 'var(--vs-text-muted)', marginTop: 2 }}>{src.snippet}</div>}
+                          </div>
+                        ))}
                       </div>
                     )}
-                    <div className="prose prose-sm text-gray-700">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.ai}</ReactMarkdown>
-                    </div>
-                    <span className="text-xs text-gray-500 mt-2 block">
-                      {formatTime(message.timestamp)}
-                    </span>
                   </div>
-                </div>
+                )}
               </div>
             ))
           )}
+
           {isLoading && (
-            <div className="flex justify-start">
-              <div className="bg-white border border-gray-200 p-3 rounded-lg shadow-md">
-                <div className="flex items-center space-x-2">
-                  <div className="animate-pulse flex space-x-1">
-                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce"></div>
-                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
-                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0.4s' }}></div>
-                  </div>
-                  <span className="text-sm text-gray-600">Thinking with full memory...</span>
-                </div>
-              </div>
+            <div className="vs-chat-bubble-ai" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+              <span className="vs-spinner" />
+              <span style={{ fontSize: '0.86rem', color: 'var(--vs-text-secondary)' }}>
+                Retrieving Knowledge Base &amp; thinking...
+              </span>
             </div>
           )}
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Input Area */}
-        <div className="border-t bg-white p-4 rounded-b-lg">
-          <div className="flex space-x-2">
+        <div className="vs-modal-footer">
+          <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
             <textarea
+              dir="auto"
               value={currentMessage}
               onChange={(e) => setCurrentMessage(e.target.value)}
-              onKeyPress={handleKeyPress}
-              placeholder="Ask me anything or request plan modifications..."
-              className="flex-1 border border-gray-300 rounded-lg p-3 resize-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  sendMessage();
+                }
+              }}
+              placeholder="Ask about your trends, labs, or request a full plan update... (English or Persian)"
+              className="vs-textarea"
               rows={2}
               disabled={isLoading}
             />
             <button
               onClick={sendMessage}
               disabled={!currentMessage.trim() || isLoading}
-              className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors self-end"
+              className="vs-btn vs-btn-accent"
+              style={{ height: 48, padding: '0 20px' }}
             >
-              {isLoading ? <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white"></div> : '📤'}
+              Send
             </button>
-          </div>
-          <div className="mt-2 text-xs text-gray-500 text-center">
-            💡 I remember our entire conversation! Ask me to modify your plan anytime.
-          </div>
-          <div className="mt-1 text-xs text-gray-400 text-center">
-            Enter to send • Shift+Enter for new line
           </div>
         </div>
       </div>

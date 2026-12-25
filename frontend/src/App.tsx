@@ -1,136 +1,154 @@
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Route, Routes, Navigate, useNavigate } from 'react-router-dom';
-import axios from 'axios';
 
-// Components
 import Login from './components/Login';
+import Signup from './components/Signup';
 import ProfileForm from './components/ProfileForm';
 import Agents from './components/Agents';
+import KnowledgeBase from './components/KnowledgeBase';
+import HealthHistory from './components/HealthHistory';
 import Navbar from './components/Navbar';
-import Signup from './components/Signup';
 import Footer from './components/Footer';
-
-// User interface definition
-interface User {
-  user_id: number;
-  first_name: string;
-  has_profile: boolean;
-}
+import { AuthUser, api } from './services/api';
 
 const AppContent: React.FC = () => {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const navigate = useNavigate();
 
-  // On initial load, check for a user session in localStorage
   useEffect(() => {
-    const storedUser = localStorage.getItem('user');
-    if (storedUser) {
-      setUser(JSON.parse(storedUser));
+    const raw = localStorage.getItem('user');
+    if (!raw) {
+      setAuthChecked(true);
+      return;
+    }
+    try {
+      const parsed: AuthUser = JSON.parse(raw);
+      if (!parsed?.user_id || !parsed?.token) {
+        localStorage.removeItem('user');
+        setAuthChecked(true);
+        return;
+      }
+      setUser(parsed);
+      api
+        .get('/me')
+        .then((res) => {
+          const refreshed: AuthUser = {
+            ...parsed,
+            first_name: res.data.first_name || parsed.first_name,
+            has_profile: Boolean(res.data.has_profile),
+          };
+          localStorage.setItem('user', JSON.stringify(refreshed));
+          setUser(refreshed);
+        })
+        .catch((err) => {
+          if (err.response?.status === 401) {
+            localStorage.removeItem('user');
+            setUser(null);
+          }
+        })
+        .finally(() => setAuthChecked(true));
+    } catch {
+      localStorage.removeItem('user');
+      setAuthChecked(true);
     }
   }, []);
 
-  /**
-   * Handles the login process by calling the backend API,
-   * setting the user state, and navigating to the correct page.
-   */
-  const handleLogin = async (phoneNumber: string, nationalCode: string, password: string) => {
-    try {
-      const response = await axios.post('http://localhost:5000/api/login', {
-        phoneNumber,
-        nationalCode,
-        password,
-      });
-      const userData: User = response.data;
-      localStorage.setItem('user', JSON.stringify(userData));
-      setUser(userData);
-      navigate(userData.has_profile ? '/agents' : '/profile');
-    } catch (error) {
-      console.error('Login error:', error);
-      alert('Login failed. Please check your credentials.');
-    }
+  const handleAuthSuccess = (userData: AuthUser) => {
+    localStorage.setItem('user', JSON.stringify(userData));
+    setUser(userData);
+    navigate(userData.has_profile ? '/agents' : '/profile');
   };
 
-  /**
-   * Handles user logout by clearing state and localStorage, then navigating to login.
-   */
   const handleLogout = () => {
     localStorage.removeItem('user');
     setUser(null);
     navigate('/login');
   };
 
-  /**
-   * Called when the profile form is successfully saved.
-   * Updates the user's state and navigates to the agents page.
-   */
   const handleProfileSaved = () => {
-    if (user) {
-      const updatedUser = { ...user, has_profile: true };
-      localStorage.setItem('user', JSON.stringify(updatedUser));
-      setUser(updatedUser);
-      navigate('/agents');
-    }
+    if (!user) return;
+    const updated: AuthUser = { ...user, has_profile: true };
+    localStorage.setItem('user', JSON.stringify(updated));
+    setUser(updated);
+    navigate('/agents');
   };
 
-  return (
-    // Flex container to ensure the footer sticks to the bottom
-    <div className="flex flex-col min-h-screen bg-gray-50">
-      {user && <Navbar firstName={user.first_name} onLogout={handleLogout} />}
-      
-      {/* Main content area that grows to fill available space */}
-      <main className="flex-grow">
-        <Routes>
-          {/* Public Routes */}
-          <Route path="/login" element={!user ? <Login onLogin={handleLogin} /> : <Navigate to="/" />} />
-          <Route path="/signup" element={!user ? <Signup /> : <Navigate to="/" />} />
+  if (!authChecked) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div className="vs-spinner vs-spinner-lg" />
+      </div>
+    );
+  }
 
-          {/* Protected Routes */}
-          <Route 
-            path="/profile" 
-            element={user ? <ProfileForm onSave={handleProfileSaved} userId={user.user_id} /> : <Navigate to="/login" />} 
+  return (
+    <div className="vs-app">
+      {user && (
+        <Navbar
+          firstName={user.first_name}
+          hasProfile={user.has_profile}
+          onLogout={handleLogout}
+        />
+      )}
+
+      <main className="vs-main">
+        <Routes>
+          <Route
+            path="/login"
+            element={!user ? <Login onAuthSuccess={handleAuthSuccess} /> : <Navigate to="/" replace />}
           />
-          <Route 
-            path="/agents" 
-            element={
-              user && user.has_profile ? (
-                <Agents userId={user.user_id} />
-              ) : (
-                <Navigate to={user ? '/profile' : '/login'} />
-              )
-            } 
+          <Route
+            path="/signup"
+            element={!user ? <Signup onAuthSuccess={handleAuthSuccess} /> : <Navigate to="/" replace />}
           />
-          
-          {/* Default route to redirect users based on their status */}
-          <Route 
-            path="/" 
+
+          <Route
+            path="/profile"
+            element={user ? <ProfileForm onSave={handleProfileSaved} userId={user.user_id} /> : <Navigate to="/login" replace />}
+          />
+          <Route
+            path="/agents"
             element={
               user ? (
-                <Navigate to={user.has_profile ? '/agents' : '/profile'} />
+                user.has_profile ? <Agents userId={user.user_id} /> : <Navigate to="/profile" replace />
               ) : (
-                <Navigate to="/login" />
+                <Navigate to="/login" replace />
               )
-            } 
+            }
+          />
+          <Route
+            path="/knowledge-base"
+            element={user ? <KnowledgeBase userId={user.user_id} /> : <Navigate to="/login" replace />}
+          />
+          <Route
+            path="/history"
+            element={user ? <HealthHistory userId={user.user_id} /> : <Navigate to="/login" replace />}
           />
 
-          {/* Catch-all for any undefined routes */}
-          <Route path="*" element={<Navigate to="/" />} />
+          <Route
+            path="/"
+            element={
+              user ? (
+                <Navigate to={user.has_profile ? '/agents' : '/profile'} replace />
+              ) : (
+                <Navigate to="/login" replace />
+              )
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
-      
-      <Footer />
+
+      {user && <Footer />}
     </div>
   );
 };
 
-/**
- * The main App component that sets up the Router.
- */
-const App: React.FC = () => {
-  return (
-    <Router>
-      <AppContent />
-    </Router>
-  );
-};
+const App: React.FC = () => (
+  <Router>
+    <AppContent />
+  </Router>
+);
 
 export default App;

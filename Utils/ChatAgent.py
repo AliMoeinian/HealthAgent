@@ -1,556 +1,422 @@
-# Utils/ChatAgent.py
-# Enhanced ChatAgent with LangChain Memory Integration
+"""Enhanced RAG + 3-Tier Memory Chat Manager for VitalStride AI."""
 
-import os
 import json
-import sqlite3
-from datetime import datetime
-from typing import Dict, List, Optional, Any
-from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
-from langchain.schema import HumanMessage, SystemMessage
-from Utils.MemoryManager import memory_manager
+from typing import Any, Optional
 
-# Load environment variables
-load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), '..', 'apikey.env'))
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+
+from Utils.database import db_session
+from Utils.health_analytics import compute_longitudinal_summary, get_full_user_profile
+from Utils.llm_service import LLMNotConfiguredError, llm_service
+from Utils.MemoryManager import memory_manager
+from Utils.rag_engine import rag_engine
+
+VALID_AGENTS = {"HealthSummary", "FitnessTrainer", "Nutritionist", "HealthAdvisor"}
+
+AGENT_PERSONALITIES: dict[str, dict[str, str]] = {
+    "HealthSummary": {
+        "role": "Professional Health Data Analyst",
+        "personality": "analytical, clear, encouraging, data-focused",
+        "expertise": "body-composition analysis, lab biomarker interpretation, longitudinal progress trends",
+    },
+    "FitnessTrainer": {
+        "role": "Expert Personal Trainer & Endurance Coach",
+        "personality": "motivating, safety-conscious, practical",
+        "expertise": "workout design, marathon/running progression, exercise form, injury prevention",
+    },
+    "Nutritionist": {
+        "role": "Certified Sports Nutritionist",
+        "personality": "caring, practical, evidence-based",
+        "expertise": "meal planning, macro calibration, allergy-safe substitutions, biomarker-informed nutrition",
+    },
+    "HealthAdvisor": {
+        "role": "Holistic Health & Recovery Coach",
+        "personality": "compassionate, grounded, holistic",
+        "expertise": "sleep optimization, stress reduction, habit building, preventive wellness",
+    },
+}
 
 
 class EnhancedChatManager:
-    """Enhanced Chat Manager with LangChain Memory and Context Awareness"""
-    
-    def __init__(self):
-        self.db_path = 'healthagent.db'
-        
-        # Initialize LLM
-        try:
-            api_key = os.getenv("OPENROUTER_API_KEY")
-            if not api_key:
-                raise ValueError("OPENROUTER_API_KEY not found in environment variables")
-                
-            self.model = ChatOpenAI(
-                temperature=0.7,
-                model="google/gemma-3-12b-it:free",
-                base_url="https://openrouter.ai/api/v1",
-                api_key=api_key,
-                max_retries=3,
-                timeout=120
+    """Conversational coaching engine backed by Hybrid RAG, longitudinal history, and 3-tier memory."""
+
+    def get_current_plan_context(self, user_id: int, agent_type: str) -> dict[str, Any]:
+        with db_session() as conn:
+            c = conn.cursor()
+            c.execute(
+                """SELECT id, updated_plan, modification_summary, version_number, created_at, sources_json
+                   FROM updated_plans
+                   WHERE user_id = ? AND agent_type = ? AND is_current = TRUE
+                   ORDER BY created_at DESC, id DESC LIMIT 1""",
+                (user_id, agent_type),
             )
-            print("✅ Enhanced ChatManager LLM initialized successfully")
-        except Exception as e:
-            print(f"❌ Error initializing Enhanced ChatManager LLM: {str(e)}")
-            raise
+            up = c.fetchone()
+            if up:
+                return {
+                    "has_plan": True,
+                    "plan_id": up["id"],
+                    "current_plan": up["updated_plan"],
+                    "is_updated": True,
+                    "last_modification": up["modification_summary"],
+                    "version": up["version_number"] or 1,
+                    "last_updated": up["created_at"],
+                    "sources": _safe_json(up["sources_json"], []),
+                }
 
-    def get_user_profile_context(self, user_id: int) -> Dict[str, Any]:
-        """Get comprehensive user profile for context"""
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-        c = conn.cursor()
+            c.execute(
+                """SELECT id, recommendation, created_at, sources_json
+                   FROM agent_history
+                   WHERE user_id = ? AND agent_type = ?
+                   ORDER BY created_at DESC, id DESC LIMIT 1""",
+                (user_id, agent_type),
+            )
+            orig = c.fetchone()
+            if orig and orig["recommendation"]:
+                return {
+                    "has_plan": True,
+                    "plan_id": orig["id"],
+                    "current_plan": orig["recommendation"],
+                    "is_updated": False,
+                    "last_modification": None,
+                    "version": 1,
+                    "last_updated": orig["created_at"],
+                    "sources": _safe_json(orig["sources_json"], []),
+                }
 
-        try:
-            # Get user and profile data
-            c.execute("""
-                SELECT u.first_name, u.age as user_age, p.*
-                FROM users u
-                LEFT JOIN profiles p ON u.id = p.user_id
-                WHERE u.id = ?
-            """, (user_id,))
-            data = c.fetchone()
-            
-            if not data:
-                return {'name': 'Unknown User', 'profile_complete': False}
-
-            # Build comprehensive context
-            profile = {
-                'name': data['first_name'],
-                'profile_complete': bool(data['height']),  # Check if profile exists
-                'age': data['age'] or data['user_age'],
-                'physical_stats': {
-                    'height': data['height'],
-                    'weight': data['weight'], 
-                    'bmi': data['bmi']
-                } if data['height'] else {},
-                'goals': {
-                    'primary': data['primary_goal'],
-                    'specific': data['specific_goals']
-                } if data['primary_goal'] else {},
-                'fitness': {
-                    'level': data['fitness_level'],
-                    'activity_level': data['activity_level'],
-                    'preference': data['workout_preference'],
-                    'days_per_week': data['workout_days'],
-                    'duration': data['workout_duration'],
-                    'equipment': json.loads(data['available_equipment']) if data['available_equipment'] else []
-                } if data['fitness_level'] else {},
-                'health': {
-                    'previous_injuries': data['previous_injuries'],
-                    'current_injuries': data['current_injuries'],
-                    'chronic_conditions': data['chronic_conditions'],
-                    'medications': data['medications_supplements']
-                },
-                'nutrition': {
-                    'preferences': data['dietary_preferences'],
-                    'allergies': data['allergies'],
-                    'restrictions': data['food_restrictions'],
-                    'meals_per_day': data['meals_per_day'],
-                    'cooking_skill': data['cooking_skill'],
-                    'budget': data['budget']
-                } if data['dietary_preferences'] else {},
-                'lifestyle': {
-                    'sleep_hours': data['sleep_hours'],
-                    'sleep_quality': data['sleep_quality'],
-                    'stress_level': self.map_stress_level(data['stress_level']),
-                    'water_intake': data['water_intake'],
-                    'smoking': data['smoking_status'],
-                    'alcohol': data['alcohol_consumption']
-                } if data['sleep_hours'] else {}
-            }
-
-            print(f"✅ Profile context loaded for user {user_id}")
-            return profile
-
-        except Exception as e:
-            print(f"❌ Error getting user profile: {str(e)}")
-            return {'name': 'User', 'profile_complete': False}
-        finally:
-            conn.close()
-
-    def map_stress_level(self, level):
-        """Convert stress level to descriptive text"""
-        if isinstance(level, str) or level is None:
-            return level or 'unknown'
         return {
-            1: 'very low', 2: 'low', 3: 'mild', 4: 'moderate', 5: 'moderate',
-            6: 'moderate', 7: 'high', 8: 'high', 9: 'very high', 10: 'extreme'
-        }.get(level, 'moderate')
-
-    def get_current_plan_context(self, user_id: int, agent_type: str) -> Dict[str, Any]:
-        """Get current plan with version history"""
-        conn = sqlite3.connect(self.db_path)
-        c = conn.cursor()
-        
-        try:
-            # First check for updated plans
-            c.execute("""
-                SELECT up.updated_plan, up.modification_summary, up.version_number, up.created_at
-                FROM updated_plans up
-                WHERE up.user_id = ? AND up.agent_type = ? AND up.is_current = TRUE
-                ORDER BY up.created_at DESC LIMIT 1
-            """, (user_id, agent_type))
-            
-            updated_result = c.fetchone()
-            
-            if updated_result:
-                return {
-                    'current_plan': updated_result[0],
-                    'is_updated': True,
-                    'last_modification': updated_result[1],
-                    'version': updated_result[2],
-                    'last_updated': updated_result[3]
-                }
-            
-            # Get original plan
-            c.execute("""
-                SELECT recommendation, created_at FROM agent_history
-                WHERE user_id = ? AND agent_type = ?
-                ORDER BY created_at DESC LIMIT 1
-            """, (user_id, agent_type))
-            
-            original_result = c.fetchone()
-            
-            if original_result:
-                return {
-                    'current_plan': original_result[0],
-                    'is_updated': False,
-                    'last_modification': None,
-                    'version': 1,
-                    'created': original_result[1]
-                }
-            
-            return {
-                'current_plan': None,
-                'is_updated': False,
-                'message': 'No previous plan found. Ready to create your first personalized plan!'
-            }
-            
-        except Exception as e:
-            print(f"❌ Error getting current plan: {str(e)}")
-            return {'current_plan': None, 'error': str(e)}
-        finally:
-            conn.close()
-
-    def create_enhanced_system_prompt(self, user_id: int, agent_type: str) -> str:
-        """Create comprehensive system prompt with full context"""
-        
-        # Get all context data
-        user_profile = self.get_user_profile_context(user_id)
-        plan_context = self.get_current_plan_context(user_id, agent_type)
-        conversation_context = memory_manager.get_conversation_context(user_id, agent_type)
-        
-        # Base agent personalities
-        agent_personalities = {
-            "HealthSummary": {
-                "role": "Professional Health Data Analyst",
-                "personality": "analytical, encouraging, data-focused",
-                "expertise": "health metrics analysis, progress tracking, trend identification",
-                "response_style": "structured, evidence-based, motivational"
-            },
-            "FitnessTrainer": {
-                "role": "Expert Personal Trainer & Exercise Physiologist", 
-                "personality": "motivating, knowledgeable, safety-conscious",
-                "expertise": "workout design, exercise form, progression planning, injury prevention",
-                "response_style": "practical, detailed, encouraging with specific instructions"
-            },
-            "Nutritionist": {
-                "role": "Certified Nutritionist & Meal Planning Specialist",
-                "personality": "caring, practical, science-based", 
-                "expertise": "meal planning, nutrition science, dietary modifications, food safety",
-                "response_style": "informative, practical, with easy-to-follow recommendations"
-            },
-            "HealthAdvisor": {
-                "role": "Holistic Health & Wellness Coach",
-                "personality": "compassionate, wise, holistic-thinking",
-                "expertise": "lifestyle optimization, stress management, sleep improvement, habit formation", 
-                "response_style": "supportive, comprehensive, with actionable lifestyle advice"
-            }
+            "has_plan": False,
+            "plan_id": None,
+            "current_plan": None,
+            "is_updated": False,
+            "last_modification": None,
+            "version": 0,
+            "last_updated": None,
+            "sources": [],
         }
 
-        agent_info = agent_personalities.get(agent_type, agent_personalities["HealthAdvisor"])
+    def build_system_prompt(
+        self,
+        user_id: int,
+        agent_type: str,
+        user_message: str,
+        conversation_context: dict[str, Any],
+        plan_context: dict[str, Any],
+    ) -> tuple[str, list[dict[str, Any]]]:
+        info = AGENT_PERSONALITIES.get(agent_type, AGENT_PERSONALITIES["HealthAdvisor"])
+        profile = get_full_user_profile(user_id) or {}
+        long_data = compute_longitudinal_summary(user_id)
+        energy = long_data.get("energy_targets") or {}
 
-        # Format conversation history for context
-        recent_messages_text = ""
-        if conversation_context['recent_messages']:
-            recent_messages_text = "\n".join([
-                f"{msg['role'].title()}: {msg['content'][:150]}..."
-                for msg in conversation_context['recent_messages'][-6:]  # Last 3 exchanges
-            ])
-
-        # Format user profile information
-        profile_text = f"User: {user_profile['name']}"
-        if user_profile['profile_complete']:
-            if user_profile.get('physical_stats'):
-                profile_text += f" | Age: {user_profile['age']} | BMI: {user_profile['physical_stats'].get('bmi', 'unknown')}"
-            if user_profile.get('goals', {}).get('primary'):
-                profile_text += f" | Goal: {user_profile['goals']['primary']}"
-
-        # Current plan status
-        plan_status_text = ""
-        if plan_context['current_plan']:
-            status = "UPDATED" if plan_context['is_updated'] else "ORIGINAL"
-            plan_status_text = f"CURRENT {status} PLAN: {plan_context['current_plan'][:500]}..."
-            if plan_context.get('last_modification'):
-                plan_status_text += f"\n📝 Last Change: {plan_context['last_modification']}"
-
-        # Conversation summary for long chats
-        summary_text = ""
-        if conversation_context.get('summary'):
-            summary_text = f"CONVERSATION SUMMARY: {conversation_context['summary']}"
-
-        # Create the comprehensive system prompt
-        system_prompt = f"""You are {agent_info['role']} with COMPLETE CONVERSATION MEMORY and full access to user context.
-
-🎯 ROLE & PERSONALITY:
-- Role: {agent_info['role']}
-- Personality: {agent_info['personality']} 
-- Expertise: {agent_info['expertise']}
-- Response Style: {agent_info['response_style']}
-
-👤 USER CONTEXT:
-{profile_text}
-
-📋 {plan_status_text}
-
-💭 CONVERSATION MEMORY:
-Total Messages: {conversation_context.get('message_count', 0)}
-{summary_text}
-
-Recent Discussion:
-{recent_messages_text}
-
-🧠 MEMORY & CONTEXT RULES:
-1. ✅ COMPLETE MEMORY: You remember our ENTIRE conversation history
-2. 🔄 CONTEXT AWARENESS: Always reference relevant previous discussions
-3. 📈 PROGRESS TRACKING: Track changes, feedback, and user progress over time
-4. 🎯 PERSONALIZATION: Adapt responses based on user's profile and history
-5. 🔗 CONTINUITY: Build naturally on our conversation flow
-
-📝 RESPONSE GUIDELINES:
-- Keep casual responses under 300 words
-- For plan updates/modifications, provide COMPLETE detailed plans
-- Always acknowledge and build on previous discussions
-- Reference user's specific preferences, constraints, and feedback
-- Use encouraging, professional tone appropriate for your role
-- When user asks for changes, provide FULL updated plans, not just modifications
-
-🚨 CRITICAL: 
-- You have PERFECT memory of our conversation
-- When updating plans, provide COMPLETE new versions
-- Always reference relevant past discussions naturally
-- Remember user's specific goals, constraints, and preferences
-
-Current user message will follow. Respond with your full expertise and memory!"""
-
-        return system_prompt
-
-    def detect_plan_update_advanced(self, user_message: str, ai_response: str, conversation_context: Dict) -> bool:
-        """Advanced plan update detection with context awareness"""
-        
-        # Keywords that suggest plan modification requests
-        update_request_keywords = [
-            'change', 'modify', 'update', 'different', 'alternative', 'new plan',
-            'plan b', 'plan c', 'revise', 'adjust', 'replace', 'switch',
-            'تغییر', 'تبدیل', 'جدید', 'متفاوت', 'دیگه', 'عوض'
-        ]
-        
-        # Keywords that indicate the response contains a plan
-        plan_response_keywords = [
-            'updated plan', 'new plan', 'modified plan', 'here\'s your plan',
-            'complete plan', 'revised plan', 'alternative plan', 'full plan',
-            'workout plan', 'meal plan', 'nutrition plan', 'fitness plan'
-        ]
-        
-        # Check user intent
-        user_msg_lower = user_message.lower()
-        user_wants_update = any(keyword in user_msg_lower for keyword in update_request_keywords)
-        
-        # Check AI response content
-        ai_response_lower = ai_response.lower()
-        response_contains_plan = any(keyword in ai_response_lower for keyword in plan_response_keywords)
-        
-        # Check response length (substantial content)
-        is_substantial = len(ai_response) > 800
-        
-        # Check if response has structured format (likely a plan)
-        has_structure = any(marker in ai_response for marker in ['##', '**', '1.', '2.', 'Week', 'Day'])
-        
-        # Additional context check - if recent conversation was about modifying plans
-        recent_context_about_plans = False
-        if conversation_context.get('recent_messages'):
-            recent_text = ' '.join([msg['content'] for msg in conversation_context['recent_messages'][-4:]])
-            recent_context_about_plans = any(keyword in recent_text.lower() for keyword in update_request_keywords)
-        
-        # Final decision logic
-        is_plan_update = (
-            user_wants_update and 
-            response_contains_plan and 
-            is_substantial and
-            has_structure
-        ) or (
-            recent_context_about_plans and 
-            response_contains_plan and 
-            is_substantial
+        # Hybrid RAG retrieval tailored directly to the user's current message!
+        rag_result = rag_engine.retrieve(
+            user_id=user_id,
+            query=user_message,
+            top_k=6,
+            agent_type=agent_type,
+            max_chars=4800,
         )
-        
-        print(f"🔍 Plan Update Detection: user_wants={user_wants_update}, response_has_plan={response_contains_plan}, substantial={is_substantial}, structured={has_structure} → Result: {is_plan_update}")
-        
-        return is_plan_update
+        citations = rag_result.get("citations") or []
+        rag_text = rag_result.get("context_text") or "No relevant indexed documents retrieved."
 
-    def save_updated_plan_with_versioning(self, user_id: int, agent_type: str, updated_plan: str, 
-                                        modification_summary: str, conversation_id: int) -> bool:
-        """Save updated plan with proper versioning"""
-        conn = sqlite3.connect(self.db_path)
-        c = conn.cursor()
-        
-        try:
-            # Mark current plans as not current
-            c.execute("""
-                UPDATE updated_plans 
-                SET is_current = FALSE 
-                WHERE user_id = ? AND agent_type = ?
-            """, (user_id, agent_type))
-            
-            # Get next version number
-            c.execute("""
-                SELECT COALESCE(MAX(version_number), 0) + 1 
-                FROM updated_plans 
-                WHERE user_id = ? AND agent_type = ?
-            """, (user_id, agent_type))
-            next_version = c.fetchone()[0]
-            
-            # Get original plan ID
-            c.execute("""
-                SELECT id FROM agent_history
-                WHERE user_id = ? AND agent_type = ?
-                ORDER BY created_at DESC LIMIT 1
-            """, (user_id, agent_type))
-            original_result = c.fetchone()
-            original_plan_id = original_result[0] if original_result else None
-            
-            # Insert new updated plan
-            c.execute("""
-                INSERT INTO updated_plans
-                (user_id, agent_type, original_plan_id, updated_plan, modification_summary, 
-                 conversation_id, version_number, is_current)
-                VALUES (?, ?, ?, ?, ?, ?, ?, TRUE)
-            """, (user_id, agent_type, original_plan_id, updated_plan, modification_summary, 
-                  conversation_id, next_version))
-            
-            conn.commit()
-            print(f"✅ Saved updated plan v{next_version} for user {user_id}, agent {agent_type}")
-            return True
-            
-        except Exception as e:
-            print(f"❌ Error saving updated plan: {str(e)}")
-            conn.rollback()
-            return False
-        finally:
-            conn.close()
+        # Full profile safety & context snapshot (never drops allergies/injuries!)
+        equip = ", ".join(profile.get("equipment_list") or []) or "None"
+        profile_block = (
+            f"Name: {profile.get('first_name', 'User')} | Age: {profile.get('age') or profile.get('user_age', 'N/A')} | "
+            f"Gender: {profile.get('gender', 'N/A')}\n"
+            f"Goal: {profile.get('primary_goal', 'N/A')} ({profile.get('specific_goals', 'N/A')})\n"
+            f"Form Height/Weight/BMI: {profile.get('height', 'N/A')} cm / {profile.get('weight', 'N/A')} kg / {profile.get('bmi', 'N/A')}\n"
+            f"Fitness: {profile.get('fitness_level', 'N/A')} | Activity: {profile.get('activity_level', 'N/A')} | "
+            f"Workouts: {profile.get('workout_days', 'N/A')}x/wk ({profile.get('workout_duration', 'N/A')} min) | Equipment: {equip}\n"
+            f"Injuries: prev={profile.get('previous_injuries') or 'none'}, current={profile.get('current_injuries') or 'none'}\n"
+            f"Nutrition: {profile.get('dietary_preferences', 'N/A')} | Allergies={profile.get('allergies') or 'none'} | "
+            f"Restrictions={profile.get('food_restrictions') or 'none'} | Target={energy.get('caloric_target', 'N/A')} kcal\n"
+            f"Lifestyle: Sleep {profile.get('sleep_hours', 'N/A')}h ({profile.get('sleep_quality', 'N/A')}) | "
+            f"Stress {profile.get('stress_level', 'N/A')}/10 | Water {profile.get('water_intake', 'N/A')}L\n"
+            f"Medical: Meds/Supps={profile.get('medications_supplements') or 'none'} | Conditions={profile.get('chronic_conditions') or 'none'}"
+        )
 
-    def generate_response(self, user_id: int, agent_type: str, message: str, thread_id: str) -> Dict[str, Any]:
-        """Generate enhanced response with full memory and context"""
-        try:
-            print(f"🔍 Generating enhanced response for user {user_id}, agent {agent_type}")
-            
-            # Validate inputs
-            if not all([user_id, agent_type, message.strip()]):
-                return {'success': False, 'error': 'Invalid input parameters'}
+        # Longitudinal snapshot (compact highlight + deltas)
+        narrative = (long_data.get("narrative_markdown") or "")[:2400]
 
-            valid_agents = ['HealthSummary', 'FitnessTrainer', 'Nutritionist', 'HealthAdvisor']
-            if agent_type not in valid_agents:
-                return {'success': False, 'error': f'Invalid agent type. Must be one of: {valid_agents}'}
+        # Current plan (keep generous context so agent can faithfully modify it!)
+        if plan_context.get("has_plan") and plan_context.get("current_plan"):
+            plan_label = "UPDATED" if plan_context["is_updated"] else "ORIGINAL"
+            plan_text = plan_context["current_plan"][:6000]
+            if len(plan_context["current_plan"]) > 6000:
+                plan_text += "\n... [plan truncated for length; preserve earlier sections when editing]"
+            plan_block = f"ACTIVE {plan_label} PLAN (v{plan_context.get('version', 1)}):\n{plan_text}"
+        else:
+            plan_block = "No saved plan exists yet for this advisor."
 
-            # Get comprehensive context
-            conversation_context = memory_manager.get_conversation_context(user_id, agent_type)
-            system_prompt = self.create_enhanced_system_prompt(user_id, agent_type)
-            
-            # Create messages for LLM
-            messages = [
-                SystemMessage(content=system_prompt),
-                HumanMessage(content=f"User message: {message}")
-            ]
-            
-            print(f"🔍 Sending enhanced prompt to LLM...")
-            
-            # Generate response
-            response = self.model.invoke(messages)
-            
-            if not response or not response.content:
-                return {'success': False, 'error': 'Empty response from LLM'}
+        # Long-term episodic memories
+        memories = conversation_context.get("memories") or []
+        memories_block = (
+            "\n".join(f"- [{m['memory_type']}] {m['content']}" for m in memories)
+            if memories
+            else "None yet."
+        )
 
-            ai_response = response.content.strip()
-            
-            # Advanced plan update detection
-            contains_plan_update = self.detect_plan_update_advanced(message, ai_response, conversation_context)
-            
-            # Save conversation to memory system
-            memory_success = memory_manager.add_message(
-                user_id, agent_type, message, ai_response, contains_plan_update
-            )
-            
-            if not memory_success:
-                print("⚠️ Warning: Failed to save to memory system")
-            
-            # Handle plan updates with versioning
-            if contains_plan_update:
-                # Get the conversation ID for the AI response
-                session_id = memory_manager.get_session_id(user_id, agent_type)
-                conn = sqlite3.connect(self.db_path)
-                c = conn.cursor()
-                c.execute("""
-                    SELECT id FROM conversations 
-                    WHERE session_id = ? AND message_type = 'assistant'
-                    ORDER BY message_order DESC LIMIT 1
-                """, (session_id,))
-                result = c.fetchone()
-                conversation_id = result[0] if result else None
-                conn.close()
-                
-                if conversation_id:
-                    modification_summary = f"User requested: {message[:200]}..."
-                    self.save_updated_plan_with_versioning(
-                        user_id, agent_type, ai_response, modification_summary, conversation_id
-                    )
-                    print(f"🔄 Plan update saved with versioning")
-            
-            print(f"✅ Enhanced response generated successfully (plan_update: {contains_plan_update})")
-            return {
-                'success': True, 
-                'response': ai_response,
-                'contains_plan_update': contains_plan_update,
-                'conversation_context': {
-                    'message_count': conversation_context.get('message_count', 0),
-                    'session_id': conversation_context.get('session_id')
-                }
-            }
+        # Rolling session summary
+        summary_block = conversation_context.get("summary") or "No prior summarized turns."
 
-        except Exception as e:
-            error_msg = f"Enhanced ChatManager Error: {str(e)}"
-            print(f"❌ {error_msg}")
-            import traceback
-            traceback.print_exc()
-            return {'success': False, 'error': error_msg}
+        system_prompt = f"""You are **{info['role']}** in VitalStride AI.
+Personality: {info['personality']} | Expertise: {info['expertise']}.
 
-    def get_conversation_history(self, user_id: int, agent_type: str, limit: int = 20) -> List[Dict[str, Any]]:
-        """Get formatted conversation history"""
-        try:
-            context = memory_manager.get_conversation_context(user_id, agent_type)
-            
-            # Get more detailed history from database
-            session_id = context['session_id']
-            conn = sqlite3.connect(self.db_path)
-            conn.row_factory = sqlite3.Row
+### Grounding & Memory Rules
+- Always ground numbers and advice in the user's **Latest Verified Reports**, **Longitudinal History**, **Retrieved KB Context**, and **Remembered Facts**.
+- Prioritize newer uploaded InBody/lab reports over stale form entries and mention discrepancies transparently.
+- Strictly respect allergies, injuries, food restrictions, and chronic conditions.
+- Reply in the SAME language the user writes in (Persian or English).
+- Cite retrieved documents naturally when relevant (e.g., `[InBody • 2026-12-20]` or `[Lab • 2026-12-18]`).
+- For casual Q&A, stay concise and actionable (under ~300 words).
+- When the user asks to modify/update/replace their plan, output a **COMPLETE updated plan** in clean Markdown so it can be saved as the new active version.
+
+### User Profile
+{profile_block}
+
+### Longitudinal Health Progress
+{narrative or 'No uploaded scans yet.'}
+
+### Remembered Cross-Session Facts
+{memories_block}
+
+### Current Plan State
+{plan_block}
+
+### Rolling Conversation Summary (Earlier Turns)
+{summary_block}
+
+### Retrieved Personal Knowledge Base Context (Hybrid RAG)
+{rag_text}
+"""
+        return system_prompt, citations
+
+    def detect_plan_update_advanced(
+        self, user_message: str, ai_response: str, conversation_context: dict[str, Any]
+    ) -> bool:
+        """Detect whether the assistant produced a full revised plan (English & Persian)."""
+        update_request_keywords = (
+            "change", "modify", "update", "different", "alternative", "new plan", "plan b",
+            "revise", "adjust", "replace", "switch", "regenerate", "rewrite", "create a", "make a",
+            "تغییر", "اپدیت", "آپدیت", "اصلاح", "جدید", "متفاوت", "عوض", "جایگزین", "برنامه جدید", "بازنویسی",
+        )
+        plan_response_keywords = (
+            "updated plan", "new plan", "modified plan", "revised plan", "complete plan",
+            "full plan", "alternative plan", "workout plan", "meal plan", "nutrition plan",
+            "weekly schedule", "day 1", "week 1",
+            "برنامه جدید", "برنامه اصلاح", "برنامه آپدیت", "برنامه تمرینی", "برنامه غذایی", "برنامه هفتگی", "هفته اول",
+        )
+        u_lower = user_message.lower()
+        r_lower = ai_response.lower()
+
+        user_wants_update = any(k in u_lower for k in update_request_keywords)
+        response_has_plan = any(k in r_lower for k in plan_response_keywords)
+        is_substantial = len(ai_response) > 650
+        has_structure = any(m in ai_response for m in ("##", "**", "1.", "2.", "|", "Week", "Day", "روز", "هفته"))
+
+        return bool(user_wants_update and response_has_plan and is_substantial and has_structure)
+
+    def save_updated_plan_with_versioning(
+        self,
+        user_id: int,
+        agent_type: str,
+        updated_plan: str,
+        modification_summary: str,
+        conversation_id: Optional[int],
+        sources: Optional[list[dict[str, Any]]] = None,
+    ) -> int:
+        with db_session() as conn:
             c = conn.cursor()
-            
-            c.execute("""
-                SELECT message_type, content, timestamp, contains_plan_update
-                FROM conversations
-                WHERE session_id = ?
-                ORDER BY message_order DESC
-                LIMIT ?
-            """, (session_id, limit * 2))  # *2 for human + AI pairs
-            
-            messages = []
-            current_pair = {}
-            
-            for row in reversed(c.fetchall()):  # Reverse to chronological
-                if row['message_type'] == 'human':
-                    current_pair = {
-                        'human': row['content'],
-                        'timestamp': row['timestamp']
-                    }
-                elif row['message_type'] == 'assistant' and current_pair:
-                    current_pair['ai'] = row['content']
-                    current_pair['isUpdate'] = bool(row['contains_plan_update'])
-                    messages.append(current_pair)
-                    current_pair = {}
-            
-            conn.close()
-            print(f"✅ Retrieved {len(messages)} conversation pairs")
-            return messages
-            
-        except Exception as e:
-            print(f"❌ Error getting conversation history: {str(e)}")
+            c.execute(
+                "UPDATE updated_plans SET is_current = FALSE WHERE user_id = ? AND agent_type = ?",
+                (user_id, agent_type),
+            )
+            c.execute(
+                "SELECT COALESCE(MAX(version_number), 0) + 1 FROM updated_plans WHERE user_id = ? AND agent_type = ?",
+                (user_id, agent_type),
+            )
+            next_version = int(c.fetchone()[0])
+
+            c.execute(
+                "SELECT id FROM agent_history WHERE user_id = ? AND agent_type = ? ORDER BY created_at DESC LIMIT 1",
+                (user_id, agent_type),
+            )
+            orig = c.fetchone()
+            original_plan_id = orig[0] if orig else None
+
+            c.execute(
+                """INSERT INTO updated_plans
+                   (user_id, agent_type, original_plan_id, updated_plan, modification_summary,
+                    conversation_id, version_number, is_current, sources_json)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?)""",
+                (
+                    user_id,
+                    agent_type,
+                    original_plan_id,
+                    updated_plan,
+                    modification_summary,
+                    conversation_id,
+                    next_version,
+                    json.dumps(sources or [], ensure_ascii=False),
+                ),
+            )
+            plan_id = c.lastrowid
+
+        # Index the updated plan right back into the Hybrid RAG Knowledge Base!
+        try:
+            rag_engine.index_agent_plan(
+                user_id=user_id,
+                agent_type=agent_type,
+                plan_text=updated_plan,
+                source_id=str(plan_id),
+                is_updated=True,
+                version=next_version,
+            )
+        except Exception as exc:
+            print(f"⚠️ Failed to index updated plan in RAG: {exc}")
+
+        return next_version
+
+    def generate_response(
+        self,
+        user_id: int,
+        agent_type: str,
+        message: str,
+        thread_id: str = "",
+        processing_start_ms: Optional[int] = None,
+    ) -> dict[str, Any]:
+        clean_msg = (message or "").strip()
+        if not user_id or agent_type not in VALID_AGENTS or not clean_msg:
+            return {"success": False, "error": "Invalid userId, agentType, or empty message."}
+
+        try:
+            conv_context = memory_manager.get_conversation_context(user_id, agent_type)
+            plan_context = self.get_current_plan_context(user_id, agent_type)
+            system_prompt, citations = self.build_system_prompt(
+                user_id, agent_type, clean_msg, conv_context, plan_context
+            )
+
+            # Build true alternating chat history message list!
+            messages: list[BaseMessage] = [SystemMessage(content=system_prompt)]
+            messages.extend(conv_context.get("langchain_messages") or [])
+            messages.append(HumanMessage(content=clean_msg))
+
+            ai_response = llm_service.invoke_messages(messages, role="default", temperature=0.65)
+            contains_plan_update = self.detect_plan_update_advanced(clean_msg, ai_response, conv_context)
+
+            saved_info = memory_manager.add_message(
+                user_id=user_id,
+                agent_type=agent_type,
+                human_message=clean_msg,
+                ai_response=ai_response,
+                contains_plan_update=contains_plan_update,
+                sources=citations,
+                processing_time_ms=processing_start_ms,
+            )
+
+            new_version = None
+            if contains_plan_update:
+                summary = f"Updated via chat: {clean_msg[:180]}"
+                new_version = self.save_updated_plan_with_versioning(
+                    user_id=user_id,
+                    agent_type=agent_type,
+                    updated_plan=ai_response,
+                    modification_summary=summary,
+                    conversation_id=saved_info.get("assistant_conversation_id"),
+                    sources=citations,
+                )
+
+            return {
+                "success": True,
+                "response": ai_response,
+                "contains_plan_update": contains_plan_update,
+                "plan_version": new_version,
+                "sources": citations,
+                "extracted_memories": saved_info.get("extracted_memories") or [],
+                "conversation_context": {
+                    "message_count": conv_context.get("message_count", 0) + 2,
+                    "session_id": saved_info.get("session_id"),
+                    "summary_updated": saved_info.get("summary_updated", False),
+                },
+            }
+        except LLMNotConfiguredError as exc:
+            return {"success": False, "error": str(exc)}
+        except Exception as exc:
+            print(f"❌ EnhancedChatManager error: {exc}")
+            return {"success": False, "error": str(exc)}
+
+    def get_conversation_history(self, user_id: int, agent_type: str, limit: int = 30) -> list[dict[str, Any]]:
+        session_id = memory_manager.get_active_session_id(user_id, agent_type, create_if_missing=False)
+        if not session_id:
             return []
 
-    def clear_conversation(self, user_id: int, agent_type: str) -> bool:
-        """Clear conversation and reset to original plan"""
-        try:
-            # Clear memory system
-            success = memory_manager.clear_session(user_id, agent_type)
-            
-            if success:
-                # Also reset plans to original
-                conn = sqlite3.connect(self.db_path)
-                c = conn.cursor()
-                c.execute("""
-                    UPDATE updated_plans 
-                    SET is_current = FALSE 
-                    WHERE user_id = ? AND agent_type = ?
-                """, (user_id, agent_type))
-                conn.commit()
-                conn.close()
-                
-                print(f"✅ Cleared conversation and reset plans for user {user_id}, agent {agent_type}")
-            
-            return success
-            
-        except Exception as e:
-            print(f"❌ Error clearing conversation: {str(e)}")
-            return False
+        with db_session() as conn:
+            c = conn.cursor()
+            c.execute(
+                """SELECT message_type, content, timestamp, contains_plan_update, sources_json
+                   FROM conversations
+                   WHERE session_id = ?
+                   ORDER BY message_order DESC
+                   LIMIT ?""",
+                (session_id, limit * 2),
+            )
+            rows = list(reversed(c.fetchall()))
 
-    def get_session_analytics(self, user_id: int, agent_type: str) -> Dict[str, Any]:
-        """Get session analytics and insights"""
+        pairs: list[dict[str, Any]] = []
+        current_pair: dict[str, Any] = {}
+        for r in rows:
+            if r["message_type"] == "human":
+                if current_pair:
+                    pairs.append(current_pair)
+                current_pair = {"human": r["content"], "ai": "", "timestamp": r["timestamp"], "isUpdate": False, "sources": []}
+            elif r["message_type"] == "assistant":
+                if not current_pair:
+                    current_pair = {"human": "", "timestamp": r["timestamp"]}
+                current_pair["ai"] = r["content"]
+                current_pair["isUpdate"] = bool(r["contains_plan_update"])
+                current_pair["sources"] = _safe_json(r["sources_json"], [])
+                pairs.append(current_pair)
+                current_pair = {}
+        if current_pair and (current_pair.get("human") or current_pair.get("ai")):
+            pairs.append(current_pair)
+        return pairs
+
+    def clear_conversation(self, user_id: int, agent_type: str) -> bool:
+        success = memory_manager.clear_session(user_id, agent_type)
+        if success:
+            with db_session() as conn:
+                c = conn.cursor()
+                c.execute(
+                    "UPDATE updated_plans SET is_current = FALSE WHERE user_id = ? AND agent_type = ?",
+                    (user_id, agent_type),
+                )
+                c.execute(
+                    """SELECT id, recommendation FROM agent_history
+                       WHERE user_id = ? AND agent_type = ?
+                       ORDER BY created_at DESC LIMIT 1""",
+                    (user_id, agent_type),
+                )
+                orig = c.fetchone()
+            try:
+                if orig and orig["recommendation"]:
+                    rag_engine.index_agent_plan(user_id, agent_type, orig["recommendation"], str(orig["id"]), False, 1)
+                else:
+                    rag_engine.delete_source_chunks(user_id, "plan", f"plan:{agent_type}")
+            except Exception:
+                pass
+        return success
+
+    def get_session_analytics(self, user_id: int, agent_type: str) -> dict[str, Any]:
         return memory_manager.get_session_analytics(user_id, agent_type)
 
 
-# Create global enhanced chat manager instance  
+def _safe_json(raw: Optional[str], default: Any) -> Any:
+    if not raw:
+        return default
+    try:
+        return json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return default
+
+
 enhanced_chat_manager = EnhancedChatManager()
